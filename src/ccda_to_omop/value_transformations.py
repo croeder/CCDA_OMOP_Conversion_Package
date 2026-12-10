@@ -1,5 +1,5 @@
 import datetime
-from typeguard import typechecked
+from ccda_to_omop.typecheck import typechecked
 from numpy import int32
 import pandas as pd
 from ccda_to_omop.util import cast_to_date
@@ -43,9 +43,11 @@ visitmap_dict = None
 
 def set_codemap_dict(map):
     if map is not None:
-        logger.info(f"set_codemap_dict {len(map)}")
+        if logger.isEnabledFor(logging.INFO):
+            logger.info(f"set_codemap_dict {len(map)}")
     else:
-        logger.info("set_codemap_dict None map")
+        if logger.isEnabledFor(logging.INFO):
+            logger.info("set_codemap_dict None map")
     global codemap_dict
     codemap_dict = map
 
@@ -55,9 +57,11 @@ def get_codemap_dict():
 
 def set_valueset_dict(map):
     if map is not None:
-        logger.info(f"set_valueset_dict {len(map)}")
+        if logger.isEnabledFor(logging.INFO):
+            logger.info(f"set_valueset_dict {len(map)}")
     else:
-        logger.info("set_valueset_dict None map")
+        if logger.isEnabledFor(logging.INFO):
+            logger.info("set_valueset_dict None map")
     global valueset_dict
     valueset_dict = map 
 
@@ -67,9 +71,11 @@ def get_valueset_dict():
 
 def set_visitmap_dict(map):
     if map is not None:
-        logger.info(f"set_visitmap_dict {len(map)}")
+        if logger.isEnabledFor(logging.INFO):
+            logger.info(f"set_visitmap_dict {len(map)}")
     else:
-        logger.info("set_visitmap_dict None map")
+        if logger.isEnabledFor(logging.INFO):
+            logger.info("set_visitmap_dict None map")
     global visitmap_dict
     visitmap_dict = map
 
@@ -128,10 +134,12 @@ def codemap_xwalk_concept_id(args_dict):
                 'target_concept_id', args_dict.get('default')) 
 
     if id_value is not None and (id_value != 0 or package_constant_access.get_allow_no_matching_concept()):
-        logger.debug(f"codemap_xwalk_concept_id concept_id is {id_value}  for {args_dict}")
+        if logger.isEnabledFor(logging.DEBUG):
+            logger.debug(f"codemap_xwalk_concept_id concept_id is {id_value}  for {args_dict}")
         return int32(id_value)
     else:
-        logger.warning(f"codemap_xwalk_concept_id concept_id is None  for {args_dict}")
+        if logger.isEnabledFor(logging.WARNING):
+            logger.warning(f"codemap_xwalk_concept_id concept_id is None  for {args_dict}")
         return None
 
 
@@ -166,33 +174,40 @@ def codemap_xwalk_source_concept_id(args_dict):
 def _codemap_xwalk(vocabulary_oid, concept_code, column_name, default):
 
     if get_codemap_dict() is None:
-        logger.error("codemap_dict is not initialized in ccda_to_omop/value_transformations.py for value_transformations.py")
+        if logger.isEnabledFor(logging.ERROR):
+            logger.error("codemap_dict is not initialized in ccda_to_omop/value_transformations.py for value_transformations.py")
         raise Exception("codemap_dict is not initialized in ccda_to_omop/value_transformations.py for value_transformations.py")
     codemap_xwalk_mapping_dict= get_codemap_dict()
 
     if (vocabulary_oid, concept_code) in codemap_xwalk_mapping_dict:
         mapping_rows = codemap_xwalk_mapping_dict[(vocabulary_oid, concept_code)]
     else:
-        logger.warning(f"value_transformations.py _codemap_xwalk vocabulary_id:\"{vocabulary_oid}\" ,{type(vocabulary_oid)}, code:\"{concept_code}\", {type(concept_code)}  not present or not found")
+        if logger.isEnabledFor(logging.WARNING):
+            logger.warning(f"value_transformations.py _codemap_xwalk vocabulary_id:\"{vocabulary_oid}\" ,{type(vocabulary_oid)}, code:\"{concept_code}\", {type(concept_code)}  not present or not found")
         return default
 
     if mapping_rows is None:
-        logger.warning(f"codemap_dict mapping_rows is None  for vocab:{vocabulary_oid} code:{concept_code} column_name:{column_name} default:{default}")
+        if logger.isEnabledFor(logging.WARNING):
+            logger.warning(f"codemap_dict mapping_rows is None  for vocab:{vocabulary_oid} code:{concept_code} column_name:{column_name} default:{default}")
         return default
 
     if len(mapping_rows) < 1:
-        logger.warning(f"codemap_dict mapping_rows is <1 for vocab:{vocabulary_oid} code:{concept_code} column_name:{column_name} default:{default}")
+        if logger.isEnabledFor(logging.WARNING):
+            logger.warning(f"codemap_dict mapping_rows is <1 for vocab:{vocabulary_oid} code:{concept_code} column_name:{column_name} default:{default}")
         return default
 
     if len(mapping_rows) > 1:
-        logger.warning(f"_codemap_xwalk(): more than one  concept for  \"{column_name}\" from  \"{vocabulary_oid}\" \"{concept_code}\", chose the first")
+        if logger.isEnabledFor(logging.WARNING):
+            logger.warning(f"_codemap_xwalk(): more than one  concept for  \"{column_name}\" from  \"{vocabulary_oid}\" \"{concept_code}\", chose the first")
 
     column_value = None
     if column_name in mapping_rows[0]:
         column_value = mapping_rows[0][column_name]
     else:
-        logger.error(f"value_transformations.py _codemap_xwalk doens't have the column{column_name}....{mapping_rows[0]}")
-        logger.error("f (cont) {mapping_rows}")
+        if logger.isEnabledFor(logging.ERROR):
+            logger.error(f"value_transformations.py _codemap_xwalk doens't have the column{column_name}....{mapping_rows[0]}")
+        if logger.isEnabledFor(logging.ERROR):
+            logger.error("f (cont) {mapping_rows}")
 
     # if NMC is disallowed, and there is a default specified, return the default
     if column_value is not None and column_value == 0 and not package_constant_access.get_allow_no_matching_concept():

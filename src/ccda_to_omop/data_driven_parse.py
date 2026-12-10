@@ -76,8 +76,8 @@ from numpy import int32
 from numpy import int64
 from collections import defaultdict
 from lxml import etree as ET
-from lxml.etree import XPathEvalError
-from typeguard import typechecked
+from lxml.etree import XPathEvalError, XPathSyntaxError
+from ccda_to_omop.typecheck import typechecked
 
 from ccda_to_omop import value_transformations as VT
 from ccda_to_omop.metadata import get_meta_dict
@@ -101,6 +101,18 @@ ns = {
    'xsi': 'http://www.w3.org/2001/XMLSchema-instance',
    'sdtc': 'urn:hl7-org:sdtc'
 }
+
+
+_XPATH_CACHE = {}
+
+
+def _compiled_xpath(path):
+    """A compiled XPath for path, made once. element.xpath() compiles its expression on
+    every call; field paths are evaluated for every field of every root element."""
+    x = _XPATH_CACHE.get(path)
+    if x is None:
+        x = _XPATH_CACHE[path] = ET.XPath(path, namespaces=ns)
+    return x
 
 
 #@typechecked
@@ -135,29 +147,35 @@ def parse_field_from_dict(field_details_dict :dict[str, str], root_element,
     """
 
     if 'element' not in field_details_dict:
-        logger.warning(("FIELD could find key 'element' in the field_details_dict:"
-                     f" {field_details_dict} root:{root_path}"))
+        if logger.isEnabledFor(logging.WARNING):
+            logger.warning(("FIELD could find key 'element' in the field_details_dict:"
+                         f" {field_details_dict} root:{root_path}"))
         return None
 
-    logger.info(f"    FIELD {field_details_dict['element']} for {config_name}/{field_tag}")
+    if logger.isEnabledFor(logging.INFO):
+        logger.info(f"    FIELD {field_details_dict['element']} for {config_name}/{field_tag}")
     field_element = None
     try:
-        field_element = root_element.xpath(field_details_dict['element'], namespaces=ns)
-    except XPathEvalError as p:
+        field_element = _compiled_xpath(field_details_dict['element'])(root_element)
+    except (XPathEvalError, XPathSyntaxError) as p:
         pass
-        logger.warning(f"ERROR (often inconsequential) {field_details_dict['element']} {p}")
+        if logger.isEnabledFor(logging.WARNING):
+            logger.warning(f"ERROR (often inconsequential) {field_details_dict['element']} {p}")
     if field_element is None:
-        logger.warning((f"FIELD could not find field element {field_details_dict['element']}"
-                      f" for {config_name}/{field_tag} root:{root_path} {field_details_dict} "))
+        if logger.isEnabledFor(logging.WARNING):
+            logger.warning((f"FIELD could not find field element {field_details_dict['element']}"
+                          f" for {config_name}/{field_tag} root:{root_path} {field_details_dict} "))
         return None
 
     if 'attribute' not in field_details_dict:
-        logger.warning((f"FIELD could not find key 'attribute' in the field_details_dict:"
-                     f" {field_details_dict} root:{root_path}"))
+        if logger.isEnabledFor(logging.WARNING):
+            logger.warning((f"FIELD could not find key 'attribute' in the field_details_dict:"
+                         f" {field_details_dict} root:{root_path}"))
         return None
 
-    logger.info((f"       ATTRIBUTE   {field_details_dict['attribute']} "
-                 f"for {config_name}/{field_tag} {field_details_dict['element']} "))
+    if logger.isEnabledFor(logging.INFO):
+        logger.info((f"       ATTRIBUTE   {field_details_dict['attribute']} "
+                     f"for {config_name}/{field_tag} {field_details_dict['element']} "))
     attribute_value = None
     if len(field_element) > 0:
         attribute_value = field_element[0].get(field_details_dict['attribute'])
@@ -165,16 +183,19 @@ def parse_field_from_dict(field_details_dict :dict[str, str], root_element,
             try:
                 attribute_value = ''.join(field_element[0].itertext())
             except Exception as e:
-                logger.warning((f"no text elemeent for field element {field_element} "
-                        f"for {config_name}/{field_tag} root:{root_path} "
-                        f" dict: {field_element[0].attrib} EXCEPTION:{e}"))
+                if logger.isEnabledFor(logging.WARNING):
+                    logger.warning((f"no text elemeent for field element {field_element} "
+                            f"for {config_name}/{field_tag} root:{root_path} "
+                            f" dict: {field_element[0].attrib} EXCEPTION:{e}"))
         if attribute_value is None:
-            logger.warning((f"no value for field element {field_details_dict['element']} "
-                        f"for {config_name}/{field_tag} root:{root_path} "
-                        f" dict: {field_element[0].attrib}"))
+            if logger.isEnabledFor(logging.WARNING):
+                logger.warning((f"no value for field element {field_details_dict['element']} "
+                            f"for {config_name}/{field_tag} root:{root_path} "
+                            f" dict: {field_element[0].attrib}"))
     else:
-        logger.warning((f"no element at path {field_details_dict['element']} "
-                        f"for {config_name}/{field_tag} root:{root_path} "))
+        if logger.isEnabledFor(logging.WARNING):
+            logger.warning((f"no element at path {field_details_dict['element']} "
+                            f"for {config_name}/{field_tag} root:{root_path} "))
 
     # Do data-type conversions
     if 'data_type' in field_details_dict:
@@ -188,7 +209,8 @@ def parse_field_from_dict(field_details_dict :dict[str, str], root_element,
                 except Exception as e:
                     attribute_value = None
                     #attribute_value = datetime.date.fromisoformat("1970-01-01")
-                    logger.warning(f"cast to date failed for config:{config_name} field:{field_tag} val:{attribute_value}") 
+                    if logger.isEnabledFor(logging.WARNING):
+                        logger.warning(f"cast to date failed for config:{config_name} field:{field_tag} val:{attribute_value}") 
 
             elif field_details_dict['data_type'] == 'DATETIME':
                 try:
@@ -199,7 +221,8 @@ def parse_field_from_dict(field_details_dict :dict[str, str], root_element,
                 except Exception as e:
                     attribute_value = None
                     #attribute_value = datetime.datetime.fromisoformat("1970-01-01T00:00:00")
-                    logger.warning(f"cast to datetime failed for config:{config_name} field:{field_tag} val:{attribute_value}") 
+                    if logger.isEnabledFor(logging.WARNING):
+                        logger.warning(f"cast to datetime failed for config:{config_name} field:{field_tag} val:{attribute_value}") 
 
             elif field_details_dict['data_type'] == 'DATETIME_LOW':
                 try:
@@ -207,7 +230,8 @@ def parse_field_from_dict(field_details_dict :dict[str, str], root_element,
                     attribute_value = VT.transform_datetime_low(args)
                 except Exception as e:
                     attribute_value = None
-                    logger.warning(f"DATETIME_LOW conversion failed for {config_name}/{field_tag}: {e}")
+                    if logger.isEnabledFor(logging.WARNING):
+                        logger.warning(f"DATETIME_LOW conversion failed for {config_name}/{field_tag}: {e}")
 
             elif field_details_dict['data_type'] == 'DATETIME_HIGH':
                 try:
@@ -215,40 +239,47 @@ def parse_field_from_dict(field_details_dict :dict[str, str], root_element,
                     attribute_value = VT.transform_datetime_high(args)
                 except Exception as e:
                     attribute_value = None
-                    logger.warning(f"DATETIME_HIGH conversion failed for {config_name}/{field_tag}: {e}")
+                    if logger.isEnabledFor(logging.WARNING):
+                        logger.warning(f"DATETIME_HIGH conversion failed for {config_name}/{field_tag}: {e}")
 
             elif field_details_dict['data_type'] == 'LONG':
                 try:
                     attribute_value = int64(attribute_value)
                 except Exception as e:
-                    logger.warning(f"cast to int64 failed for config:{config_name} field:{field_tag} val:{attribute_value}") 
+                    if logger.isEnabledFor(logging.WARNING):
+                        logger.warning(f"cast to int64 failed for config:{config_name} field:{field_tag} val:{attribute_value}") 
 
             elif field_details_dict['data_type'] == 'INTEGER':
                 try:
                     attribute_value = int32(attribute_value)
                 except Exception as e:
-                    logger.warning(f"cast to int32 failed for config:{config_name} field:{field_tag} val:{attribute_value}") 
+                    if logger.isEnabledFor(logging.WARNING):
+                        logger.warning(f"cast to int32 failed for config:{config_name} field:{field_tag} val:{attribute_value}") 
 
             elif field_details_dict['data_type'] == 'BIGINTHASH':
                 try:
                     attribute_value = create_hash(attribute_value)
                 except Exception as e:
-                    logger.warning(f"cast to hash failed for config:{config_name} field:{field_tag} val:{attribute_value}") 
+                    if logger.isEnabledFor(logging.WARNING):
+                        logger.warning(f"cast to hash failed for config:{config_name} field:{field_tag} val:{attribute_value}") 
 
             elif field_details_dict['data_type'] == 'TEXT':
                 try:
                     attribute_value = str(attribute_value)
                 except Exception as e:
-                    logger.warning(f"cast to hash failed for config:{config_name} field:{field_tag} val:{attribute_value}") 
+                    if logger.isEnabledFor(logging.WARNING):
+                        logger.warning(f"cast to hash failed for config:{config_name} field:{field_tag} val:{attribute_value}") 
 
             elif field_details_dict['data_type'] == 'FLOAT':
                 try:
                     attribute_value = float(attribute_value)
                 except Exception as e:
-                    logger.warning(f"cast to float failed for config:{config_name} field:{field_tag} val:{attribute_value}") 
+                    if logger.isEnabledFor(logging.WARNING):
+                        logger.warning(f"cast to float failed for config:{config_name} field:{field_tag} val:{attribute_value}") 
                     
             else:
-                logger.warning(f" UNKNOWN DATA TYPE: {field_details_dict['data_type']} {config_name} {field_tag}")
+                if logger.isEnabledFor(logging.WARNING):
+                    logger.warning(f" UNKNOWN DATA TYPE: {field_details_dict['data_type']} {config_name} {field_tag}")
 
             #if attribute_value is None or attribute_value != attribute_value:
             if attribute_value != attribute_value: # checking for NaN or NaT, but not None
@@ -258,7 +289,8 @@ def parse_field_from_dict(field_details_dict :dict[str, str], root_element,
             return attribute_value
 
         else:
-            logger.warning(f" no value: {field_details_dict['data_type']} {config_name} {field_tag}")
+            if logger.isEnabledFor(logging.WARNING):
+                logger.warning(f" no value: {field_details_dict['data_type']} {config_name} {field_tag}")
 
         #if attribute_value is None or attribute_value != attribute_value:
         if attribute_value != attribute_value: # checking for NaN or NaT, but not None
@@ -285,8 +317,9 @@ def do_none_fields(output_dict :dict[str, None | str | float | int | int32 | int
                    config_dict :dict[str, dict[str, str | None]], 
                    error_fields_set :set[str]):
     for (field_tag, field_details_dict) in config_dict.items():
-        logger.info((f"     NONE FIELD config:'{config_name}' field_tag:'{field_tag}'"
-                     f" {field_details_dict}"))
+        if logger.isEnabledFor(logging.INFO):
+            logger.info((f"     NONE FIELD config:'{config_name}' field_tag:'{field_tag}'"
+                         f" {field_details_dict}"))
         config_type_tag = field_details_dict['config_type']
         if config_type_tag is None:
             output_dict[field_tag] = None
@@ -299,8 +332,9 @@ def do_constant_fields(output_dict :dict[str, None | str | float | int | int32 |
                        error_fields_set :set[str]):
 
     for (field_tag, field_details_dict) in config_dict.items():
-        logger.info((f"     CONSTANT FIELD config:'{config_name}' field_tag:'{field_tag}'"
-                     f" {field_details_dict}"))
+        if logger.isEnabledFor(logging.INFO):
+            logger.info((f"     CONSTANT FIELD config:'{config_name}' field_tag:'{field_tag}'"
+                         f" {field_details_dict}"))
         config_type_tag = field_details_dict['config_type']
         allowed_length = field_details_dict.get('length', MAX_FIELD_LENGTH)
         if config_type_tag == 'CONSTANT':
@@ -318,8 +352,9 @@ def do_filename_fields(output_dict :dict[str, None | str | float | int | int32 |
                        error_fields_set :set[str],
                        filename :str):
     for (field_tag, field_details_dict) in config_dict.items():
-        logger.info((f"     FILENAME FIELD config:'{config_name}' field_tag:'{field_tag}'"
-                     f" {field_details_dict}"))
+        if logger.isEnabledFor(logging.INFO):
+            logger.info((f"     FILENAME FIELD config:'{config_name}' field_tag:'{field_tag}'"
+                         f" {field_details_dict}"))
         config_type_tag = field_details_dict['config_type']
         if config_type_tag == 'FILENAME':
             output_dict[field_tag] = filename
@@ -332,8 +367,9 @@ def do_basic_fields(output_dict :dict[str, None | str | float | int | int32 | in
                     error_fields_set :set[str], 
                     pk_dict :dict[str, list[any]] ):
     for (field_tag, field_details_dict) in config_dict.items():
-        logger.info((f"     FIELD config:'{config_name}' field_tag:'{field_tag}'"
-                     f" {field_details_dict}"))
+        if logger.isEnabledFor(logging.INFO):
+            logger.info((f"     FIELD config:'{config_name}' field_tag:'{field_tag}'"
+                         f" {field_details_dict}"))
         type_tag = field_details_dict['config_type']
         allowed_length = field_details_dict.get('length', MAX_FIELD_LENGTH)
         if type_tag == 'FIELD':
@@ -345,17 +381,22 @@ def do_basic_fields(output_dict :dict[str, None | str | float | int | int32 | in
                     output_dict[field_tag] = attribute_value[:allowed_length]
                 else:
                     output_dict[field_tag] = attribute_value
-                logger.info(f"     FIELD for {config_name}/{field_tag} \"{attribute_value}\"")
+                if logger.isEnabledFor(logging.INFO):
+                    logger.info(f"     FIELD for {config_name}/{field_tag} \"{attribute_value}\"")
             except KeyError as ke:
-                logger.warning(f"key erorr: {ke}")
-                logger.warning(f"  {field_details_dict}")
-                logger.warning(f"  FIELD for {config_name}/{field_tag} \"{attribute_value}\"")
+                if logger.isEnabledFor(logging.WARNING):
+                    logger.warning(f"key erorr: {ke}")
+                if logger.isEnabledFor(logging.WARNING):
+                    logger.warning(f"  {field_details_dict}")
+                if logger.isEnabledFor(logging.WARNING):
+                    logger.warning(f"  FIELD for {config_name}/{field_tag} \"{attribute_value}\"")
                 raise
 
         elif type_tag == 'PK':
             # PK fields are basically regular FIELDs that go into the pk_dict
             # NB. so do HASH fields.
-            logger.info(f"     PK for {config_name}/{field_tag}")
+            if logger.isEnabledFor(logging.INFO):
+                logger.info(f"     PK for {config_name}/{field_tag}")
             attribute_value = parse_field_from_dict(field_details_dict, root_element,
                                                     config_name, field_tag, root_path)
             if isinstance(attribute_value, str):
@@ -364,7 +405,8 @@ def do_basic_fields(output_dict :dict[str, None | str | float | int | int32 | in
             else:
                 output_dict[field_tag] = attribute_value
             pk_dict[field_tag].append(attribute_value)
-            logger.info("PK {config_name}/{field_tag} {type(attribute_value)} {attribute_value}")
+            if logger.isEnabledFor(logging.INFO):
+                logger.info("PK {config_name}/{field_tag} {type(attribute_value)} {attribute_value}")
             
 
 @typechecked 
@@ -400,18 +442,21 @@ def do_foreign_key_fields(output_dict :dict[str, None | str | float | int | int3
         
     """
     for (field_tag, field_details_dict) in config_dict.items():
-        logger.info((f"     FK config:'{config_name}' field_tag:'{field_tag}'"
-                     f" {field_details_dict}"))
+        if logger.isEnabledFor(logging.INFO):
+            logger.info((f"     FK config:'{config_name}' field_tag:'{field_tag}'"
+                         f" {field_details_dict}"))
         type_tag = field_details_dict['config_type']
         
         if type_tag == 'FK':
-            logger.info(f"     FK for {config_name}/{field_tag}")
+            if logger.isEnabledFor(logging.INFO):
+                logger.info(f"     FK for {config_name}/{field_tag}")
             if field_tag in pk_dict:
                 if len(pk_dict[field_tag]) == 1:
                     output_dict[field_tag] = pk_dict[field_tag][0]
                 else:
                     # can't really choose the correct value here. Is attempted in reconcile_visit_FK_with_specific_domain() later, below.
-                    logger.info(f"WARNING FK has more than one value {field_tag}, tagging with 'RECONCILE FK'")
+                    if logger.isEnabledFor(logging.INFO):
+                        logger.info(f"WARNING FK has more than one value {field_tag}, tagging with 'RECONCILE FK'")
                     # original hack:
                     output_dict[field_tag] = None;
 
@@ -427,9 +472,11 @@ def do_foreign_key_fields(output_dict :dict[str, None | str | float | int | int3
                     path = path + "no attribute/"
 
                 if field_tag in pk_dict and len(pk_dict[field_tag]) == 0:
-                    logger.warning(f"FK no value for {field_tag}  in pk_dict for {config_name}/{field_tag}")
+                    if logger.isEnabledFor(logging.WARNING):
+                        logger.warning(f"FK no value for {field_tag}  in pk_dict for {config_name}/{field_tag}")
                 else:
-                    logger.warning(f"FK could not find {field_tag}  in pk_dict for {config_name}/{field_tag}")
+                    if logger.isEnabledFor(logging.WARNING):
+                        logger.warning(f"FK could not find {field_tag}  in pk_dict for {config_name}/{field_tag}")
                 output_dict[field_tag] = None
                 error_fields_set.add(field_tag)
 
@@ -450,7 +497,8 @@ def do_derived_fields(output_dict: dict[str, None | str | float | int | int32 | 
     """
     for (field_tag, field_details_dict) in config_dict.items():
         if field_details_dict['config_type'] == 'DERIVED':
-            logger.info(f"     DERIVING {field_tag}, {field_details_dict}")
+            if logger.isEnabledFor(logging.INFO):
+                logger.info(f"     DERIVING {field_tag}, {field_details_dict}")
             # NB Using an explicit dict here instead of kwargs because this code here
             # doesn't know what the keywords are at 'compile' time.
             args_dict = {}
@@ -458,23 +506,28 @@ def do_derived_fields(output_dict: dict[str, None | str | float | int | int32 | 
                 if arg_name == 'default':
                         args_dict[arg_name] = field_name
                 else:
-                    logger.info(f"     -- {field_tag}, arg_name:{arg_name} field_name:{field_name}")
+                    if logger.isEnabledFor(logging.INFO):
+                        logger.info(f"     -- {field_tag}, arg_name:{arg_name} field_name:{field_name}")
                     try:
                         if field_name not in output_dict:
                             error_fields_set.add(field_tag)
-                            logger.warning((f"DERIVED config:{config_name} field:{field_tag} could not "
-                                      f"find {field_name} in {output_dict}"))
+                            if logger.isEnabledFor(logging.WARNING):
+                                logger.warning((f"DERIVED config:{config_name} field:{field_tag} could not "
+                                          f"find {field_name} in {output_dict}"))
                         try:
                             args_dict[arg_name] = output_dict[field_name]
                         except Exception as e:
                             #print(f"-------error field_name:{field_name}  arg_name:{arg_name}  {e}")
                             #print(traceback.format_exc(e))
                             error_fields_set.add(field_tag)
-                            logger.warning((f"DERIVED {field_tag} arg_name: {arg_name} field_name:{field_name}"
-                                        f" args_dict:{args_dict} output_dict:{output_dict}"))
-                            logger.warning(f"DERIVED exception {e}")
+                            if logger.isEnabledFor(logging.WARNING):
+                                logger.warning((f"DERIVED {field_tag} arg_name: {arg_name} field_name:{field_name}"
+                                            f" args_dict:{args_dict} output_dict:{output_dict}"))
+                            if logger.isEnabledFor(logging.WARNING):
+                                logger.warning(f"DERIVED exception {e}")
                     except TypeError as te:
-                        logger.warning(f"-------error field_name:{field_name}  arg_name:{arg_name}  {te}")
+                        if logger.isEnabledFor(logging.WARNING):
+                            logger.warning(f"-------error field_name:{field_name}  arg_name:{arg_name}  {te}")
                         print(traceback.format_exc(te))
             allowed_length = field_details_dict.get('length', MAX_FIELD_LENGTH)
             try:
@@ -485,8 +538,9 @@ def do_derived_fields(output_dict: dict[str, None | str | float | int | int32 | 
                 else:
                     final_value = function_value
                 output_dict[field_tag] = final_value
-                logger.info((f"     DERIVED {final_value} for "
-                                f"{field_tag}, {field_details_dict} {output_dict[field_tag]}"))
+                if logger.isEnabledFor(logging.INFO):
+                    logger.info((f"     DERIVED {final_value} for "
+                                    f"{field_tag}, {field_details_dict} {output_dict[field_tag]}"))
                 # Treat derived fields (like person_id) as Primary Keys (PKs)
                 # and stash the value so that FK fields in subsequent domains can find it.
                 if final_value is not None:
@@ -495,21 +549,26 @@ def do_derived_fields(output_dict: dict[str, None | str | float | int | int32 | 
             except KeyError as e:
                 #print(traceback.format_exc(e))
                 error_fields_set.add(field_tag)
-                logger.warning(f"DERIVED key error on: {e}")
-                logger.warning(f"DERIVED KeyError {field_tag} function can't find key it expects in {args_dict}")
+                if logger.isEnabledFor(logging.WARNING):
+                    logger.warning(f"DERIVED key error on: {e}")
+                if logger.isEnabledFor(logging.WARNING):
+                    logger.warning(f"DERIVED KeyError {field_tag} function can't find key it expects in {args_dict}")
                 output_dict[field_tag] = None
             except TypeError as e:
                 #print(traceback.format_exc(e))
                 error_fields_set.add(field_tag)
-                logger.warning(f"DERIVED type error exception: {e}")
-                logger.warning((f"DERIVED TypeError {field_tag} possibly calling something that isn't a function"
-                              " or that function was passed a null value." 
-                              f" {field_details_dict['FUNCTION']}. You may have quotes "
-                              "around it in  a python mapping structure if this is a "
-                              f"string: {type(field_details_dict['FUNCTION'])}"))
+                if logger.isEnabledFor(logging.WARNING):
+                    logger.warning(f"DERIVED type error exception: {e}")
+                if logger.isEnabledFor(logging.WARNING):
+                    logger.warning((f"DERIVED TypeError {field_tag} possibly calling something that isn't a function"
+                                  " or that function was passed a null value." 
+                                  f" {field_details_dict['FUNCTION']}. You may have quotes "
+                                  "around it in  a python mapping structure if this is a "
+                                  f"string: {type(field_details_dict['FUNCTION'])}"))
                 output_dict[field_tag] = None
             except Exception as e:
-                logger.warning(f"DERIVED exception: {e}")
+                if logger.isEnabledFor(logging.WARNING):
+                    logger.warning(f"DERIVED exception: {e}")
                 output_dict[field_tag] = None
 
 
@@ -532,7 +591,8 @@ def do_derived2_fields(output_dict :dict[str, list | None | str | float | int | 
                 function_value = field_details_dict['FUNCTION'](field_details_dict, output_dict)
                 output_dict[field_tag] = function_value
             except Exception as e:
-                logger.warning(f"Error in do_derived2_fields {config_name} {field_tag}")
+                if logger.isEnabledFor(logging.WARNING):
+                    logger.warning(f"Error in do_derived2_fields {config_name} {field_tag}")
                 #print(f"Error in do_derived2_fields {config_name} {field_tag}")
                 #print(traceback.format_exc(e))
 
@@ -557,19 +617,22 @@ def do_hash_fields(output_dict: dict[str, None | str | float | int | int32 | int
         if field_details_dict['config_type'] == 'HASH':
             value_list = []
             if 'fields' not in field_details_dict:
-                logger.warning (f"HASH field {field_tag} is missing 'fields' attributes in config:{config_name}")
+                if logger.isEnabledFor(logging.WARNING):
+                    logger.warning (f"HASH field {field_tag} is missing 'fields' attributes in config:{config_name}")
             for field_name in field_details_dict['fields'] :
                 if field_name in output_dict:
                     value_list.append(output_dict[field_name])
                 else:
-                    logger.error(f"unknown HASH field  {field_name} in config:{config_name}")
+                    if logger.isEnabledFor(logging.ERROR):
+                        logger.error(f"unknown HASH field  {field_name} in config:{config_name}")
             hash_input =  "|".join(map(str, value_list))
             hash_value = create_hash(hash_input)
             output_dict[field_tag] = hash_value
             # treat as PK and include in that dictionary
             pk_dict[field_tag].append(hash_value)
-            logger.info((f"     HASH (PK) {hash_value} for "
-                         f"{field_tag}, {field_details_dict} {output_dict[field_tag]}"))
+            if logger.isEnabledFor(logging.INFO):
+                logger.info((f"     HASH (PK) {hash_value} for "
+                             f"{field_tag}, {field_details_dict} {output_dict[field_tag]}"))
 
             
 @typechecked
@@ -637,7 +700,8 @@ def do_priority_fields(output_dict: dict[str, None | str | float | int | int32 |
                 default_value = config_dict['default']
             output_dict[priority_name] = default_value
             pk_dict[priority_name].append(default_value)
-            logger.warning(f"  PRIORITY config:\"{config_name}\" defaulting {priority_name} to {default_value}")
+            if logger.isEnabledFor(logging.WARNING):
+                logger.warning(f"  PRIORITY config:\"{config_name}\" defaulting {priority_name} to {default_value}")
     return priority_fields
     
     
@@ -645,10 +709,12 @@ def do_priority_fields(output_dict: dict[str, None | str | float | int | int32 |
 def get_extract_order_fn(dict):
     def get_order_from_dict(field_key):
         if 'order' in dict[field_key]:
-            logger.info(f"{field_key} {dict[field_key]['order']}")
+            if logger.isEnabledFor(logging.INFO):
+                logger.info(f"{field_key} {dict[field_key]['order']}")
             return int(dict[field_key]['order'])
         else:
-            logger.info(f"extract_order_fn, no order in {field_key}")
+            if logger.isEnabledFor(logging.INFO):
+                logger.info(f"extract_order_fn, no order in {field_key}")
             return int(sys.maxsize)
 
     return get_order_from_dict
@@ -702,8 +768,9 @@ def parse_config_for_single_root(root_element, root_path, config_name,
     """
     output_dict = {} #  :dict[str, any]  a record, a single row for a given domain.
     domain_id = None
-    logger.info((f"DDP.parse_config_for_single_root()  ROOT for config:{config_name}, we have tag:{root_element.tag}"
-                 f" attributes:{root_element.attrib}"))
+    if logger.isEnabledFor(logging.INFO):
+        logger.info((f"DDP.parse_config_for_single_root()  ROOT for config:{config_name}, we have tag:{root_element.tag}"
+                     f" attributes:{root_element.attrib}"))
 
     try:
         do_none_fields(output_dict, root_element, root_path, config_name,  config_dict, error_fields_set)
@@ -723,15 +790,17 @@ def parse_config_for_single_root(root_element, root_path, config_name,
     except Exception as e:
         raise Exception(f"config {config_name} with path:{root_path} on file:{filename} failed with exception {e}")
 
-    logger.info((f"DDP.parse_config_for_single_root()  ROOT for config:{config_name}, "
-                 f"we have tag:{root_element.tag}"
-                 f" attributes:{root_element.attrib}"))
+    if logger.isEnabledFor(logging.INFO):
+        logger.info((f"DDP.parse_config_for_single_root()  ROOT for config:{config_name}, "
+                     f"we have tag:{root_element.tag}"
+                     f" attributes:{root_element.attrib}"))
 
     expected_domain_id = config_dict.get('root', {}).get('expected_domain_id', None)
     if 'domain_id' not in output_dict and expected_domain_id not in ('Care_Site', 'Location', 'Provider','Person'):
-        logger.error("'domain_id' mising from output dict when testing expected_domain_id. Check your "
-            f"parse configuration \"{config_name}\" for a field called 'domain_id'. If you don't have one, add it."
-            "If you do, check the spelling. Your row will be REJECTED or DENY/DENIED.")        
+        if logger.isEnabledFor(logging.ERROR):
+            logger.error("'domain_id' mising from output dict when testing expected_domain_id. Check your "
+                f"parse configuration \"{config_name}\" for a field called 'domain_id'. If you don't have one, add it."
+                "If you do, check the spelling. Your row will be REJECTED or DENY/DENIED.")        
     domain_id = output_dict.get('domain_id', None) # fetch this before it gets omitted
     output_dict = sort_output_and_omit_dict(output_dict, config_dict, config_name)
 
@@ -739,67 +808,83 @@ def parse_config_for_single_root(root_element, root_path, config_name,
     if (expected_domain_id == domain_id
         or expected_domain_id in ['Person', 'Location', 'Care_Site', 'Provider']):
         if expected_domain_id == "Observation":
-            logger.warning((f"ACCEPTING {domain_id} in config: {config_name} "
-                            f"row id:{output_dict['observation_id']} "
-                            f"concept code:{output_dict['observation_concept_id']}" ) )
+            if logger.isEnabledFor(logging.WARNING):
+                logger.warning((f"ACCEPTING {domain_id} in config: {config_name} "
+                                f"row id:{output_dict['observation_id']} "
+                                f"concept code:{output_dict['observation_concept_id']}" ) )
         elif expected_domain_id == "Measurement":
-            logger.warning((f"ACCEPTING {domain_id} in config: {config_name} "
-                            f"row id:{output_dict['measurement_id']} "
-                            f"concept code:{output_dict['measurement_concept_id']}") )
+            if logger.isEnabledFor(logging.WARNING):
+                logger.warning((f"ACCEPTING {domain_id} in config: {config_name} "
+                                f"row id:{output_dict['measurement_id']} "
+                                f"concept code:{output_dict['measurement_concept_id']}") )
         elif expected_domain_id == "Procedure":
-            logger.warning((f"ACCEPTING {domain_id} in config: {config_name} "
-                            f"row id:{output_dict['procedure_occurrence_id']} "
-                            f"concept code:{output_dict['procedure_concept_id']}") )
+            if logger.isEnabledFor(logging.WARNING):
+                logger.warning((f"ACCEPTING {domain_id} in config: {config_name} "
+                                f"row id:{output_dict['procedure_occurrence_id']} "
+                                f"concept code:{output_dict['procedure_concept_id']}") )
         elif expected_domain_id == "Condition":
-            logger.warning((f"ACCEPTING {domain_id} in config: {config_name} "
-                            f"row id:{output_dict['condition_occurrence_id']} "
-                            f"concept code:{output_dict['condition_concept_id']}") )
+            if logger.isEnabledFor(logging.WARNING):
+                logger.warning((f"ACCEPTING {domain_id} in config: {config_name} "
+                                f"row id:{output_dict['condition_occurrence_id']} "
+                                f"concept code:{output_dict['condition_concept_id']}") )
         elif expected_domain_id == "Device":
-            logger.warning((f"ACCEPTING {domain_id} in config: {config_name} "
-                            f"row id:{output_dict['device_exposure_id']} "
-                            f"concept code:{output_dict['device_concept_id']}") )
+            if logger.isEnabledFor(logging.WARNING):
+                logger.warning((f"ACCEPTING {domain_id} in config: {config_name} "
+                                f"row id:{output_dict['device_exposure_id']} "
+                                f"concept code:{output_dict['device_concept_id']}") )
         elif expected_domain_id == "Drug":
-            logger.warning((f"ACCEPTING {domain_id} in config: {config_name} "
-                            f"row id:{output_dict['drug_exposure_id']} "
-                            f"concept code:{output_dict['drug_concept_id']}") )
+            if logger.isEnabledFor(logging.WARNING):
+                logger.warning((f"ACCEPTING {domain_id} in config: {config_name} "
+                                f"row id:{output_dict['drug_exposure_id']} "
+                                f"concept code:{output_dict['drug_concept_id']}") )
         elif expected_domain_id == "Visit":
-            logger.warning((f"ACCEPTING {domain_id} in config: {config_name} "
-                            f"row id:{output_dict['visit_occurrence_id']} "
-                            f"concept code:{output_dict['visit_concept_id']}") )
+            if logger.isEnabledFor(logging.WARNING):
+                logger.warning((f"ACCEPTING {domain_id} in config: {config_name} "
+                                f"row id:{output_dict['visit_occurrence_id']} "
+                                f"concept code:{output_dict['visit_concept_id']}") )
 
         return output_dict
     else:
-        logger.warning(f"REJECTING \"{expected_domain_id}\"!=\"{domain_id}\" {config_name}")
+        if logger.isEnabledFor(logging.WARNING):
+            logger.warning(f"REJECTING \"{expected_domain_id}\"!=\"{domain_id}\" {config_name}")
         if expected_domain_id == "Observation":
-            logger.warning((f"DENYING/REJECTING have:{domain_id} domain:{expected_domain_id} in config: {config_name} "
-                            f"row id:{output_dict['observation_id']} "
-                            f"concept code:{output_dict['observation_concept_id']}" ))
+            if logger.isEnabledFor(logging.WARNING):
+                logger.warning((f"DENYING/REJECTING have:{domain_id} domain:{expected_domain_id} in config: {config_name} "
+                                f"row id:{output_dict['observation_id']} "
+                                f"concept code:{output_dict['observation_concept_id']}" ))
         elif expected_domain_id == "Measurement":
-            logger.warning( ( f"DENYING/REJECTING have:{domain_id} expect:{expected_domain_id} in config: {config_name} "
-                              f"row id:{output_dict['measurement_id']} "
-                              f"concept code:{output_dict['measurement_concept_id']}") )
+            if logger.isEnabledFor(logging.WARNING):
+                logger.warning( ( f"DENYING/REJECTING have:{domain_id} expect:{expected_domain_id} in config: {config_name} "
+                                  f"row id:{output_dict['measurement_id']} "
+                                  f"concept code:{output_dict['measurement_concept_id']}") )
         elif expected_domain_id == "Procedure":
-            logger.warning( ( f"DENYING/REJECTING have:{domain_id} expect:{expected_domain_id} in config: {config_name} "
-                              f"row id:{output_dict['procedure_occurrence_id']} "
-                              f"concept code:{output_dict['procedure_concept_id']}") )
+            if logger.isEnabledFor(logging.WARNING):
+                logger.warning( ( f"DENYING/REJECTING have:{domain_id} expect:{expected_domain_id} in config: {config_name} "
+                                  f"row id:{output_dict['procedure_occurrence_id']} "
+                                  f"concept code:{output_dict['procedure_concept_id']}") )
         elif expected_domain_id == "Drug":
-            logger.warning( ( f"DENYING/REJECTING have:{domain_id} expect:{expected_domain_id} in config: {config_name} "
-                              f"row id:{output_dict['drug_exposure_id']} "
-                              f"concept code:{output_dict['drug_concept_id']}") )
+            if logger.isEnabledFor(logging.WARNING):
+                logger.warning( ( f"DENYING/REJECTING have:{domain_id} expect:{expected_domain_id} in config: {config_name} "
+                                  f"row id:{output_dict['drug_exposure_id']} "
+                                  f"concept code:{output_dict['drug_concept_id']}") )
         elif expected_domain_id == "Device":
-            logger.warning( ( f"DENYING/REJECTING have:{domain_id} expect:{expected_domain_id} in config: {config_name} "
-                              f"row id:{output_dict['device_exposure_id']} "
-                              f"concept code:{output_dict['device_concept_id']}") )
+            if logger.isEnabledFor(logging.WARNING):
+                logger.warning( ( f"DENYING/REJECTING have:{domain_id} expect:{expected_domain_id} in config: {config_name} "
+                                  f"row id:{output_dict['device_exposure_id']} "
+                                  f"concept code:{output_dict['device_concept_id']}") )
         elif expected_domain_id == "Condition":
-            logger.warning( ( f"DENYING/REJECTING have:{domain_id} expect:{expected_domain_id} in config: {config_name} "
-                              f"row id:{output_dict['condition_occurrence_id']} "
-                              f"concept code:{output_dict['condition_concept_id']}") )
+            if logger.isEnabledFor(logging.WARNING):
+                logger.warning( ( f"DENYING/REJECTING have:{domain_id} expect:{expected_domain_id} in config: {config_name} "
+                                  f"row id:{output_dict['condition_occurrence_id']} "
+                                  f"concept code:{output_dict['condition_concept_id']}") )
         elif expected_domain_id == "Visit":
-            logger.warning( ( f"DENYING/REJECTING have:{domain_id} expect:{expected_domain_id} in config: {config_name} "
-                              f"row id:{output_dict['visit_occurrence_id']} "
-                              f"concept code:{output_dict['visit_concept_id']}"))
+            if logger.isEnabledFor(logging.WARNING):
+                logger.warning( ( f"DENYING/REJECTING have:{domain_id} expect:{expected_domain_id} in config: {config_name} "
+                                  f"row id:{output_dict['visit_occurrence_id']} "
+                                  f"concept code:{output_dict['visit_concept_id']}"))
         else:
-            logger.warning((f"DENYING/REJECTING have:{domain_id} domain:{expected_domain_id} in config: {config_name} "))
+            if logger.isEnabledFor(logging.WARNING):
+                logger.warning((f"DENYING/REJECTING have:{domain_id} domain:{expected_domain_id} in config: {config_name} "))
         return None
 
 
@@ -851,31 +936,37 @@ def parse_config_from_xml_file(tree, config_name,
 
     # Find root
     if 'root' not in config_dict:
-        logger.error(f"CONFIG {config_dict} lacks a root element in config {config_name}.")
+        if logger.isEnabledFor(logging.ERROR):
+            logger.error(f"CONFIG {config_dict} lacks a root element in config {config_name}.")
         return None
 
     if 'element' not in config_dict['root']:
-        logger.error(f"CONFIG {config_dict} root lacks an 'element' key in config {config_name}.")
+        if logger.isEnabledFor(logging.ERROR):
+            logger.error(f"CONFIG {config_dict} root lacks an 'element' key in config {config_name}.")
         return None
 
     root_path = config_dict['root']['element']
-    logger.info((f"CONFIG >>  config:{config_name} root:{config_dict['root']['element']}"
-                 f"   ROOT path:{root_path}"))
+    if logger.isEnabledFor(logging.INFO):
+        logger.info((f"CONFIG >>  config:{config_name} root:{config_dict['root']['element']}"
+                     f"   ROOT path:{root_path}"))
     #root_element_list = tree.findall(config_dict['root']['element'], ns)
     root_element_list = None
     try:
         root_element_list = tree.xpath(config_dict['root']['element'], namespaces=ns)
     except Exception as e:
-        logger.error(f" {config_dict['root']['element']} config:{config_name}   {e}")
+        if logger.isEnabledFor(logging.ERROR):
+            logger.error(f" {config_dict['root']['element']} config:{config_name}   {e}")
         
     if root_element_list is None or len(root_element_list) == 0:
-        logger.info((f"CONFIG couldn't find root element for {config_name}"
-                      f" with {config_dict['root']['element']}"))
+        if logger.isEnabledFor(logging.INFO):
+            logger.info((f"CONFIG couldn't find root element for {config_name}"
+                          f" with {config_dict['root']['element']}"))
         return None
 
     output_list = []
     error_fields_set = set()
-    logger.info(f"NUM ROOTS {config_name} {len(root_element_list)}")
+    if logger.isEnabledFor(logging.INFO):
+        logger.info(f"NUM ROOTS {config_name} {len(root_element_list)}")
     for root_element in root_element_list:
         output_dict = parse_config_for_single_root(root_element, root_path, 
                 config_name, config_dict, error_fields_set, pk_dict, filename)
@@ -884,7 +975,8 @@ def parse_config_from_xml_file(tree, config_name,
 
     # report fields with errors
     if len(error_fields_set) > 0:
-        logger.error(f"DOMAIN Fields with errors in config {config_name} {error_fields_set}")
+        if logger.isEnabledFor(logging.ERROR):
+            logger.error(f"DOMAIN Fields with errors in config {config_name} {error_fields_set}")
 
     # distinct: gack, Pandas munges the types
     #output_list=pd.DataFrame(output_list).drop_duplicates().to_dict('records')
@@ -912,9 +1004,11 @@ def parse_string(ccda_string, file_path,
     for config_name, config_dict in metadata.items():
         data_dict_list = parse_config_from_xml_file(tree, config_name, config_dict, base_name, pk_dict)
         if data_dict_list is not None:
-            logger.info(f"DDP.py {config_name} {len(data_dict_list)}")
+            if logger.isEnabledFor(logging.INFO):
+                logger.info(f"DDP.py {config_name} {len(data_dict_list)}")
         else:
-            logger.info(f"DDP.py {config_name} has None data_dict_list")
+            if logger.isEnabledFor(logging.INFO):
+                logger.info(f"DDP.py {config_name} has None data_dict_list")
         if config_name in omop_dict:
             omop_dict[config_name] = omop_dict[config_name].extend(data_dict_list)
         else:
@@ -922,9 +1016,11 @@ def parse_string(ccda_string, file_path,
 
     for config_name, config_dict in omop_dict.items():
         if config_dict is not None:
-            logger.info(f"DDP.py resulting omop_dict {config_name} {len(config_dict)}")
+            if logger.isEnabledFor(logging.INFO):
+                logger.info(f"DDP.py resulting omop_dict {config_name} {len(config_dict)}")
         else:
-            logger.info(f"DDP.py resulting omop_dict {config_name} empty")
+            if logger.isEnabledFor(logging.INFO):
+                logger.info(f"DDP.py resulting omop_dict {config_name} empty")
 
     if DO_VISIT_DETAIL:
         omop_dict = VR.reclassify_nested_visit_occurrences_as_detail(omop_dict)
@@ -955,7 +1051,8 @@ def parse_doc(file_path,
                 omop_dict[config_name] = omop_dict[config_name].extend(data_dict_list)
             else:
                 omop_dict[config_name] = data_dict_list
-            logger.info(f"\nPROCESSED config \"{config_name}\" got:\"{omop_dict[config_name]}\" ")
+            if logger.isEnabledFor(logging.INFO):
+                logger.info(f"\nPROCESSED config \"{config_name}\" got:\"{omop_dict[config_name]}\" ")
         #else:
         #    print(f"\nSKIPPING config \"{config_name}\" ")
 
@@ -970,8 +1067,10 @@ def parse_doc(file_path,
     # process for scanning them. It's a human effort that never happens in
     # production.
         except Exception as e:
-            logger.error(f"Error processing visit hierarchy in file: {e}")
-            logger.error(traceback.format_exc())
+            if logger.isEnabledFor(logging.ERROR):
+                logger.error(f"Error processing visit hierarchy in file: {e}")
+            if logger.isEnabledFor(logging.ERROR):
+                logger.error(traceback.format_exc())
     #    # Continue with original data if hierarchy processing fails
 
     return omop_dict
@@ -986,7 +1085,8 @@ def print_omop_structure(omop :dict[str, list[ dict[str, None | str | float | in
     """
     for domain, domain_list in omop.items():
         if domain_list is None:
-            logger.warning(f"no data for domain {domain}")
+            if logger.isEnabledFor(logging.WARNING):
+                logger.warning(f"no data for domain {domain}")
         else:
             for domain_data_dict in domain_list:
                 n = 0
@@ -1018,7 +1118,8 @@ def process_file(filepath :str, print_output: bool, parse_config :str):
         Prints the omop_data. See better functions in layer_datasets.puy
     """
     print(f"PROCESSING {filepath} ")
-    logger.info(f"PROCESSING {filepath} ")
+    if logger.isEnabledFor(logging.INFO):
+        logger.info(f"PROCESSING {filepath} ")
 
     metadata = get_meta_dict()
 
@@ -1030,7 +1131,8 @@ def process_file(filepath :str, print_output: bool, parse_config :str):
     if print_output and (omop_data is not None or len(omop_data) < 1):
         print_omop_structure(omop_data, metadata)
     else:
-        logger.error(f"FILE no data from {filepath} (or printing turned off)")
+        if logger.isEnabledFor(logging.ERROR):
+            logger.error(f"FILE no data from {filepath} (or printing turned off)")
 
     print(f"done PROCESSING {filepath} ")
 
@@ -1068,7 +1170,8 @@ def main() :
             if file.endswith(".xml"):
             	process_file(os.path.join(args.directory, file), args.print_output)
     else:
-        logger.error("Did args parse let us  down? Have neither a file, nor a directory.")
+        if logger.isEnabledFor(logging.ERROR):
+            logger.error("Did args parse let us  down? Have neither a file, nor a directory.")
 
 
 if __name__ == '__main__':

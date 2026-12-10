@@ -24,7 +24,7 @@
 import datetime
 import logging
 from numpy import int64
-from typeguard import typechecked
+from ccda_to_omop.typecheck import typechecked
 from ccda_to_omop import ddl as DDL
 
 logger = logging.getLogger(__name__)
@@ -100,7 +100,8 @@ def identify_inpatient_parents(visit_list: list[OMOPRecord]) -> list[OMOPRecord]
         List containing only eligible inpatient parent visits
     """
     if not visit_list:
-        logger.info("No visits to process for parent identification")
+        if logger.isEnabledFor(logging.INFO):
+            logger.info("No visits to process for parent identification")
         return []
 
     eligible_parents = []
@@ -116,7 +117,8 @@ def identify_inpatient_parents(visit_list: list[OMOPRecord]) -> list[OMOPRecord]
                 if duration_days < MAX_PARENT_DURATION_DAYS:
                     eligible_parents.append(visit)
 
-    logger.info(f"Identified {len(eligible_parents)} inpatient parent visits from {len(visit_list)} total visits")
+    if logger.isEnabledFor(logging.INFO):
+        logger.info(f"Identified {len(eligible_parents)} inpatient parent visits from {len(visit_list)} total visits")
 
     return eligible_parents
 
@@ -219,11 +221,12 @@ def find_most_specific_parent(child_dict: OMOPRecord,
                 if not i_contains_j and not j_contains_i:
                     parent_i_id = parent_i.get('visit_occurrence_id')
                     parent_j_id = parent_j.get('visit_occurrence_id')
-                    logger.warning(
-                        f"Visit {child_visit_id} has multiple parents at the same hierarchy level "
-                        f"(parents {parent_i_id} and {parent_j_id} don't contain each other). "
-                        f"Keeping in current level to avoid ambiguity."
-                    )
+                    if logger.isEnabledFor(logging.WARNING):
+                        logger.warning(
+                            f"Visit {child_visit_id} has multiple parents at the same hierarchy level "
+                            f"(parents {parent_i_id} and {parent_j_id} don't contain each other). "
+                            f"Keeping in current level to avoid ambiguity."
+                        )
                     return None
 
     # All parents are in a hierarchical chain - find the most specific (shortest duration)
@@ -323,23 +326,28 @@ def reclassify_nested_visit_occurrences_as_detail(omop_dict: dict[str, list[OMOP
 
     if 'Visit' in omop_dict and omop_dict['Visit']:
         all_visits.extend(omop_dict['Visit'])
-        logger.info(f"Collected {len(omop_dict['Visit'])} visits from 'Visit' config")
+        if logger.isEnabledFor(logging.INFO):
+            logger.info(f"Collected {len(omop_dict['Visit'])} visits from 'Visit' config")
 
     if 'Visit_encompassingEncounter' in omop_dict and omop_dict['Visit_encompassingEncounter']:
         all_visits.extend(omop_dict['Visit_encompassingEncounter'])
-        logger.info(f"Collected {len(omop_dict['Visit_encompassingEncounter'])} visits from 'Visit_encompassingEncounter' config")
+        if logger.isEnabledFor(logging.INFO):
+            logger.info(f"Collected {len(omop_dict['Visit_encompassingEncounter'])} visits from 'Visit_encompassingEncounter' config")
 
     if not all_visits:
-        logger.info("No visit data found to process")
+        if logger.isEnabledFor(logging.INFO):
+            logger.info("No visit data found to process")
         return omop_dict
 
     # If only one visit, no hierarchy processing needed
     if len(all_visits) == 1:
-        logger.info("Only one visit found - no hierarchy processing needed")
+        if logger.isEnabledFor(logging.INFO):
+            logger.info("Only one visit found - no hierarchy processing needed")
         omop_dict['Visit'] = all_visits
         return omop_dict
 
-    logger.info(f"Total visits collected before deduplication: {len(all_visits)}")
+    if logger.isEnabledFor(logging.INFO):
+        logger.info(f"Total visits collected before deduplication: {len(all_visits)}")
 
     # Step 2: Deduplicate - keep 'Visit' when duplicate exists
     # Use visit_occurrence_id as the unique key
@@ -357,15 +365,18 @@ def reclassify_nested_visit_occurrences_as_detail(omop_dict: dict[str, list[OMOP
             visit_map[visit_id] = visit
 
     deduplicated_visits = list(visit_map.values())
-    logger.info(f"After deduplication: {len(deduplicated_visits)} unique visits (removed {len(all_visits) - len(deduplicated_visits)} duplicates)")
+    if logger.isEnabledFor(logging.INFO):
+        logger.info(f"After deduplication: {len(deduplicated_visits)} unique visits (removed {len(all_visits) - len(deduplicated_visits)} duplicates)")
 
     # Step 3: Process hierarchy on deduplicated visits
     # Identify potential parent visits (inpatient with valid duration)
     parent_visits = identify_inpatient_parents(deduplicated_visits)
-    logger.info(f"Identified {len(parent_visits)} potential parent visits")
+    if logger.isEnabledFor(logging.INFO):
+        logger.info(f"Identified {len(parent_visits)} potential parent visits")
 
     if not parent_visits:
-        logger.info("No inpatient parent visits found - all visits stay as visit_occurrence")
+        if logger.isEnabledFor(logging.INFO):
+            logger.info("No inpatient parent visits found - all visits stay as visit_occurrence")
         omop_dict['Visit'] = deduplicated_visits
         if 'Visit_encompassingEncounter' in omop_dict:
             del omop_dict['Visit_encompassingEncounter']
@@ -385,15 +396,18 @@ def reclassify_nested_visit_occurrences_as_detail(omop_dict: dict[str, list[OMOP
         if most_specific_parent_id is not None:
             visit_to_parent_map[visit_id] = most_specific_parent_id
             nested_visit_ids.add(visit_id)
-            logger.debug(f"Visit {visit_id} will be nested under parent {most_specific_parent_id}")
+            if logger.isEnabledFor(logging.DEBUG):
+                logger.debug(f"Visit {visit_id} will be nested under parent {most_specific_parent_id}")
 
-    logger.info(f"Found {len(nested_visit_ids)} visits to be nested")
+    if logger.isEnabledFor(logging.INFO):
+        logger.info(f"Found {len(nested_visit_ids)} visits to be nested")
 
     # Step 4: Identify multi-level nesting (parents that are themselves nested)
     parent_ids = {p.get('visit_occurrence_id') for p in parent_visits}
     nested_parent_ids = parent_ids & nested_visit_ids
 
-    logger.info(f"Found {len(parent_ids - nested_parent_ids)} top-level parents and {len(nested_parent_ids)} nested parents")
+    if logger.isEnabledFor(logging.INFO):
+        logger.info(f"Found {len(parent_ids - nested_parent_ids)} top-level parents and {len(nested_parent_ids)} nested parents")
 
     # Step 5: Create visit_detail records for all nested visits
     visit_detail_list = []
@@ -419,11 +433,13 @@ def reclassify_nested_visit_occurrences_as_detail(omop_dict: dict[str, list[OMOP
             detail_record = create_visit_detail_record(visit, top_level_parent_id, visit_detail_parent_id)
             visit_detail_list.append(detail_record)
 
-    logger.info(f"Created {len(visit_detail_list)} visit_detail records")
+    if logger.isEnabledFor(logging.INFO):
+        logger.info(f"Created {len(visit_detail_list)} visit_detail records")
 
     # Step 6: Create final visit_occurrence (remove nested children, keep only top-level)
     final_visit_occurrence = [v for v in deduplicated_visits if v.get('visit_occurrence_id') not in nested_visit_ids]
-    logger.info(f"Final visit_occurrence contains {len(final_visit_occurrence)} records")
+    if logger.isEnabledFor(logging.INFO):
+        logger.info(f"Final visit_occurrence contains {len(final_visit_occurrence)} records")
 
     # Step 7: Update omop_dict with results
     omop_dict['Visit'] = final_visit_occurrence
@@ -431,12 +447,14 @@ def reclassify_nested_visit_occurrences_as_detail(omop_dict: dict[str, list[OMOP
     # Remove 'Visit_encompassingEncounter' config (merged into 'Visit')
     if 'Visit_encompassingEncounter' in omop_dict:
         del omop_dict['Visit_encompassingEncounter']
-        logger.info("Removed 'Visit_encompassingEncounter' config (merged into 'Visit')")
+        if logger.isEnabledFor(logging.INFO):
+            logger.info("Removed 'Visit_encompassingEncounter' config (merged into 'Visit')")
 
     # Create 'VISITDETAIL_visit_occurrence' config with visit_detail records
     if visit_detail_list:
         omop_dict['VISITDETAIL_visit_occurrence'] = visit_detail_list
-        logger.info(f"Created 'VISITDETAIL_visit_occurrence' config with {len(visit_detail_list)} records")
+        if logger.isEnabledFor(logging.INFO):
+            logger.info(f"Created 'VISITDETAIL_visit_occurrence' config with {len(visit_detail_list)} records")
 
     return omop_dict
 
@@ -494,16 +512,19 @@ def reconcile_visit_FK_with_specific_domain(domain: str,
                                             domain_dict: list[dict[str, None | str | float | int | int64 | datetime.datetime | datetime.date] ] | None , 
                                             visit_dict:  list[dict[str, None | str | float | int | int64 | datetime.datetime | datetime.date] ] | None):
     if visit_dict is None:
-        logger.warning(f"no visits for {domain} in reconcile_visit_FK_with_specific_domain, reconcilliation")
+        if logger.isEnabledFor(logging.WARNING):
+            logger.warning(f"no visits for {domain} in reconcile_visit_FK_with_specific_domain, reconcilliation")
         return
 
     if domain_dict is None:
-        logger.warning(f"no data for {domain} in reconcile_visit_FK_with_specific_domain, reconcilliation")
+        if logger.isEnabledFor(logging.WARNING):
+            logger.warning(f"no data for {domain} in reconcile_visit_FK_with_specific_domain, reconcilliation")
         return
 
     # Only Measurement, Observation, Condition, Procedure, Drug, and Device participate in Visit FK reconciliation
     if domain not in domain_dates:
-        logger.warning(f"no metadata for domain {domain} in reconcile_visit_FK_with_specific_domain, reconcilliation")
+        if logger.isEnabledFor(logging.WARNING):
+            logger.warning(f"no metadata for domain {domain} in reconcile_visit_FK_with_specific_domain, reconcilliation")
         return
 
     if 'date' in domain_dates[domain].keys():
@@ -546,24 +567,28 @@ def reconcile_visit_FK_with_specific_domain(domain: str,
                             matches.append(visit['visit_occurrence_id'])
 
                     except KeyError as ke:
-                        logger.warning(f"missing field  \"{ke}\", in visit reconcilliation, got error {type(ke)} ")
+                        if logger.isEnabledFor(logging.WARNING):
+                            logger.warning(f"missing field  \"{ke}\", in visit reconcilliation, got error {type(ke)} ")
                     except Exception as e:
                         pass
 
                 if len(matches) == 1:
                     thing['visit_occurrence_id'] = matches[0]
                 elif len(matches) == 0:
-                    logger.warning(f" couldn't reconcile visit for {domain} event: {thing}")
+                    if logger.isEnabledFor(logging.WARNING):
+                        logger.warning(f" couldn't reconcile visit for {domain} event: {thing}")
                 else:
-                    logger.warning(
-                        "Ambiguous visit match for %s (id=%s): %d candidates; leaving visit_occurrence_id unset",
-                        domain, thing.get(domain_dates[domain]['id']), len(matches)
-                    )
+                    if logger.isEnabledFor(logging.WARNING):
+                        logger.warning(
+                            "Ambiguous visit match for %s (id=%s): %d candidates; leaving visit_occurrence_id unset",
+                            domain, thing.get(domain_dates[domain]['id']), len(matches)
+                        )
                     thing['__visit_candidates'] = matches
 
             else:
                 # S.O.L.
-                logger.warning(f"no date available for visit reconcilliation in domain {domain} for {thing}")
+                if logger.isEnabledFor(logging.WARNING):
+                    logger.warning(f"no date available for visit reconcilliation in domain {domain} for {thing}")
 
     # Logic for domains with start and end date/dateime
     elif 'start' in domain_dates[domain].keys() and 'end' in domain_dates[domain].keys():
@@ -636,21 +661,25 @@ def reconcile_visit_FK_with_specific_domain(domain: str,
                 if len(matches) == 1:
                     thing['visit_occurrence_id'] = matches[0]
                 elif len(matches) == 0:
-                    logger.warning(f" couldn't reconcile visit for {domain} event: {thing}")
+                    if logger.isEnabledFor(logging.WARNING):
+                        logger.warning(f" couldn't reconcile visit for {domain} event: {thing}")
                 else:
-                    logger.warning(
-                        "Ambiguous visit match for %s (id=%s): %d candidates; leaving visit_occurrence_id unset",
-                        domain, thing.get(domain_dates[domain]['id']), len(matches)
-                    )
+                    if logger.isEnabledFor(logging.WARNING):
+                        logger.warning(
+                            "Ambiguous visit match for %s (id=%s): %d candidates; leaving visit_occurrence_id unset",
+                            domain, thing.get(domain_dates[domain]['id']), len(matches)
+                        )
                     thing['__visit_candidates'] = matches
 
             else:
                 # S.O.L.
                 print(f"ERROR no date available for visit reconcilliation in domain {domain} (detail in logs)")
-                logger.warning(f" no date available for visit reconcilliation in domain {domain} for {thing}")
+                if logger.isEnabledFor(logging.WARNING):
+                    logger.warning(f" no date available for visit reconcilliation in domain {domain} for {thing}")
 
     else:
-        logger.info("??? bust in domain_dates for reconcilliation")
+        if logger.isEnabledFor(logging.INFO):
+            logger.info("??? bust in domain_dates for reconcilliation")
 
 
 @typechecked
@@ -700,11 +729,13 @@ def assign_visit_detail_ids_to_events(data_dict: dict[str,
     VISIT_DETAIL_CFG_NAME = 'VISITDETAIL_visit_occurrence'
 
     if VISIT_DETAIL_CFG_NAME not in data_dict or not data_dict[VISIT_DETAIL_CFG_NAME]:
-        logger.info("No visit_detail records found - skipping visit_detail FK reconciliation")
+        if logger.isEnabledFor(logging.INFO):
+            logger.info("No visit_detail records found - skipping visit_detail FK reconciliation")
         return
 
     visit_detail_list = data_dict[VISIT_DETAIL_CFG_NAME]
-    logger.info(f"Processing visit_detail FK reconciliation for {len(visit_detail_list)} visit_detail records")
+    if logger.isEnabledFor(logging.INFO):
+        logger.info(f"Processing visit_detail FK reconciliation for {len(visit_detail_list)} visit_detail records")
 
     # Use ddl.py mappings as single source of truth
     config_to_domain_map = DDL.config_to_domain_name_dict
@@ -733,10 +764,12 @@ def reconcile_visit_detail_FK_with_specific_domain(domain: str,
         return
 
     if domain not in domain_dates:
-        logger.debug(f"No date metadata for domain {domain} in visit_detail reconciliation")
+        if logger.isEnabledFor(logging.DEBUG):
+            logger.debug(f"No date metadata for domain {domain} in visit_detail reconciliation")
         return
 
-    logger.info(f"Reconciling visit_detail FKs for {domain} ({len(domain_dict)} events, {len(visit_detail_dict)} visit_details)")
+    if logger.isEnabledFor(logging.INFO):
+        logger.info(f"Reconciling visit_detail FKs for {domain} ({len(domain_dict)} events, {len(visit_detail_dict)} visit_details)")
 
     # Visit_detail date field mapping
     visit_detail_date_fields = {
@@ -803,7 +836,8 @@ def reconcile_visit_detail_FK_with_specific_domain(domain: str,
                 most_specific = min(matches, key=lambda vd: get_visit_detail_duration(vd))
                 thing['visit_detail_id'] = most_specific['visit_detail_id']
                 matched_count += 1
-                logger.debug(f"{domain} event matched {len(matches)} visit_details, chose most specific (id={most_specific['visit_detail_id']})")
+                if logger.isEnabledFor(logging.DEBUG):
+                    logger.debug(f"{domain} event matched {len(matches)} visit_details, chose most specific (id={most_specific['visit_detail_id']})")
             else:
                 # No match - leave visit_detail_id as None
                 no_match_count += 1
@@ -875,12 +909,14 @@ def reconcile_visit_detail_FK_with_specific_domain(domain: str,
                 most_specific = min(matches, key=lambda vd: get_visit_detail_duration(vd))
                 thing['visit_detail_id'] = most_specific['visit_detail_id']
                 matched_count += 1
-                logger.debug(f"{domain} event matched {len(matches)} visit_details, chose most specific (id={most_specific['visit_detail_id']})")
+                if logger.isEnabledFor(logging.DEBUG):
+                    logger.debug(f"{domain} event matched {len(matches)} visit_details, chose most specific (id={most_specific['visit_detail_id']})")
             else:
                 # No match - leave visit_detail_id as None
                 no_match_count += 1
 
-    logger.info(f"{domain}: {matched_count} events matched to visit_detail, {no_match_count} without visit_detail match")
+    if logger.isEnabledFor(logging.INFO):
+        logger.info(f"{domain}: {matched_count} events matched to visit_detail, {no_match_count} without visit_detail match")
 
 
 @typechecked

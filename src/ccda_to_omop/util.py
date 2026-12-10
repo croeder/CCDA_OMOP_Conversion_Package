@@ -1,7 +1,7 @@
 
 from collections import defaultdict
 import logging 
-from typeguard import typechecked
+from ccda_to_omop.typecheck import typechecked
 from dateutil.parser import parse
 import datetime
 
@@ -36,7 +36,8 @@ logger.setLevel(logging.ERROR)
 """
 
 def create_codemap_dict(codemap_df):
-    logger.info(f"w xwalk create_codemap_dict {type(codemap_df)} {len(codemap_df)}")
+    if logger.isEnabledFor(logging.INFO):
+        logger.info(f"w xwalk create_codemap_dict {type(codemap_df)} {len(codemap_df)}")
     codemap_dict = defaultdict(list)
     for _, row in codemap_df.iterrows():
         code_system = row['src_vocab_code_system']
@@ -55,7 +56,8 @@ def create_codemap_dict(codemap_df):
     
 
 def create_valueset_dict(codemap_df):
-    logger.info(f"w xwalk create_valueset_dict {type(codemap_df)}  {len(codemap_df)}")
+    if logger.isEnabledFor(logging.INFO):
+        logger.info(f"w xwalk create_valueset_dict {type(codemap_df)}  {len(codemap_df)}")
     codemap_dict = {}
     for _, row in codemap_df.iterrows():
         if (row['codeSystem'], row['src_cd']) not in codemap_dict:
@@ -69,7 +71,8 @@ def create_valueset_dict(codemap_df):
 
 
 def create_visit_dict(codemap_df):
-    logger.info(f"w xwalk create_visit_dict {type(codemap_df)} {len(codemap_df)}")
+    if logger.isEnabledFor(logging.INFO):
+        logger.info(f"w xwalk create_visit_dict {type(codemap_df)} {len(codemap_df)}")
     codemap_dict = {}
     for _, row in codemap_df.iterrows():
         if (row['codeSystem'], row['src_cd']) not in codemap_dict:
@@ -93,11 +96,13 @@ def cast_to_date(string_value) ->  datetime.date | None:
         datetime_val = parse(string_value, ignoretz=True)
         return datetime_val.date()
     except Exception as x:
-        logger.warning(f"ERROR couldn't parse {string_value} as date. Exception:{x}")
+        if logger.isEnabledFor(logging.WARNING):
+            logger.warning(f"ERROR couldn't parse {string_value} as date. Exception:{x}")
         return None
         #return  datetime.date.fromisoformat("1970-01-01")
     except ValueError as ve:
-        logger.warning(f"ERROR couldn't parse {string_value} as date. ValueError:{ve}")
+        if logger.isEnabledFor(logging.WARNING):
+            logger.warning(f"ERROR couldn't parse {string_value} as date. ValueError:{ve}")
         return None
         #return  datetime.date.fromisoformat("1970-01-01")
 

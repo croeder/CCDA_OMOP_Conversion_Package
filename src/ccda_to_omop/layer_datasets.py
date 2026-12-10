@@ -5,7 +5,7 @@ import math
 import os
 import pandas as pd
 import re
-from typeguard import typechecked
+from ccda_to_omop.typecheck import typechecked
 import traceback
 
 try:
@@ -90,8 +90,9 @@ def find_max_columns(config_name :str, domain_list: list[ dict[str, tuple[ None 
     try:
         domain = config_to_domain_name_dict[config_name]
     except Exception as e:
-        logger.error(f"ERROR no domain for {config_name} in {config_to_domain_name_dict.keys()}"
-                     "The config_to_domain_name_dict in ddl.py probably needs this to be added to it.")
+        if logger.isEnabledFor(logging.ERROR):
+            logger.error(f"ERROR no domain for {config_name} in {config_to_domain_name_dict.keys()}"
+                         "The config_to_domain_name_dict in ddl.py probably needs this to be added to it.")
         raise e
 
     chosen_row =-1
@@ -132,7 +133,8 @@ def create_omop_domain_dataframes(omop_data: dict[str, list[ dict[str,  None | s
 
         # Initialize a dictionary of columns from schema
         if domain_list is None or len(domain_list) < 1:
-            logger.error(f"(create_omop_domain_dataframes) No data to create dataframe for {config_name} from {filepath} {domain_list}")
+            if logger.isEnabledFor(logging.ERROR):
+                logger.error(f"(create_omop_domain_dataframes) No data to create dataframe for {config_name} from {filepath} {domain_list}")
         else:
             column_list = find_max_columns(config_name, domain_list)
             column_dict = dict((k, []) for k in column_list) #dict.fromkeys(column_list)
@@ -143,7 +145,8 @@ def create_omop_domain_dataframes(omop_data: dict[str, list[ dict[str,  None | s
                     prepared_value = None
                     if field in domain_data_dict:
                         if domain_data_dict[field] == 'RECONCILE FK':
-                            logger.error(f"RECONCILE FK for {field} in {config_name}")
+                            if logger.isEnabledFor(logging.ERROR):
+                                logger.error(f"RECONCILE FK for {field} in {config_name}")
                             prepared_value = None
                         elif field == 'visit_concept_id' and type(domain_data_dict[field]) == str:
                             # hack when visit_type_xwalk returns a string
@@ -151,10 +154,12 @@ def create_omop_domain_dataframes(omop_data: dict[str, list[ dict[str,  None | s
                         elif field[-8:] == "datetime" and domain_data_dict[field] is not None:
                             try:
                                 prepared_value = domain_data_dict[field].replace(tzinfo=None)
-                                logger.info(f"DATETIME conversion  {type(domain_data_dict[field])} {domain_data_dict[field]} {field} ")
+                                if logger.isEnabledFor(logging.INFO):
+                                    logger.info(f"DATETIME conversion  {type(domain_data_dict[field])} {domain_data_dict[field]} {field} ")
                             except Exception as e:
                                 prepared_value = None
-                                logger.error(f"ERROR  TZ {type(domain_data_dict[field])} {domain_data_dict[field]} {field} {e} TB:{traceback.format_exc(e)}")
+                                if logger.isEnabledFor(logging.ERROR):
+                                    logger.error(f"ERROR  TZ {type(domain_data_dict[field])} {domain_data_dict[field]} {field} {e} TB:{traceback.format_exc(e)}")
                         else:
                             prepared_value = domain_data_dict[field]
 
@@ -207,12 +212,16 @@ def create_omop_domain_dataframes(omop_data: dict[str, list[ dict[str,  None | s
                                     # domain_df[column_name] = domain_df[column_name].fillna(cast(column_type, 0)).astype(column_type)  # throwss
                                     # domain_df[column_name] = domain_df[column_name].astype(column_type).fillna(0) # cast errors on the None
                             except Exception as e:
-                                logger.error(f"CAST ERROR in layer_datasets.py create_omop_domain_dataframes() table:{table_name} column:{column_name} type:{column_type}  ")
+                                if logger.isEnabledFor(logging.ERROR):
+                                    logger.error(f"CAST ERROR in layer_datasets.py create_omop_domain_dataframes() table:{table_name} column:{column_name} type:{column_type}  ")
                                 if column_name in domain_df:
-                                    logger.error(f"    (cont.)   value:{domain_df[column_name]}  type:{type(domain_df[column_name])}")
+                                    if logger.isEnabledFor(logging.ERROR):
+                                        logger.error(f"    (cont.)   value:{domain_df[column_name]}  type:{type(domain_df[column_name])}")
                                 else:
-                                    logger.error(f"    (cont.)  column \"{column_name}\" is not in the domain_df for domain \"{domain_name}\"")
-                                logger.error(f"    (cont.)  exception:{e}")
+                                    if logger.isEnabledFor(logging.ERROR):
+                                        logger.error(f"    (cont.)  column \"{column_name}\" is not in the domain_df for domain \"{domain_name}\"")
+                                if logger.isEnabledFor(logging.ERROR):
+                                    logger.error(f"    (cont.)  exception:{e}")
 
                     # After casting datetimes, drop rows with nulls in non-nullable columns
                     before_dropped = len(domain_df)
@@ -220,19 +229,22 @@ def create_omop_domain_dataframes(omop_data: dict[str, list[ dict[str,  None | s
                     after_dropped = len(domain_df)
 
                     if before_dropped != after_dropped:
-                        logger.warning(f"{config_name}: dropped {before_dropped - after_dropped} "
-                                       f"rows with missing required fields (table={table_name})")
+                        if logger.isEnabledFor(logging.WARNING):
+                            logger.warning(f"{config_name}: dropped {before_dropped - after_dropped} "
+                                           f"rows with missing required fields (table={table_name})")
 
                 df_dict[config_name] = domain_df
             except ValueError as ve:
-                logger.info(f"when creating dataframe for {config_name} in {filepath} HAVE DATA {df_dict}")
+                if logger.isEnabledFor(logging.INFO):
+                    logger.info(f"when creating dataframe for {config_name} in {filepath} HAVE DATA {df_dict}")
                 show_column_dict(config_name, column_dict)
                 df_dict[config_name] = None
             # except Exception as x:
                 # logger.error(f"exception {config_name} in {filepath} NO DATA RETURNED {x}")
                 # show_column_dict(config_name, column_dict)
                 # df_dict[config_name] = None
-            logger.error(f"(create_omop_domain_dataframes) No data to create dataframe for {config_name} from {filepath} {domain_list}")
+            if logger.isEnabledFor(logging.ERROR):
+                logger.error(f"(create_omop_domain_dataframes) No data to create dataframe for {config_name} from {filepath} {domain_list}")
     return df_dict
 
 
@@ -246,7 +258,8 @@ def write_csvs_from_dataframe_dict(df_dict :dict[str, pd.DataFrame], file_name, 
         if domain_dataframe is not None:
             domain_dataframe.to_csv(filepath, sep=",", header=True, index=False)
         else:
-            logger.error(f"ERROR: NOT WRITING domain {config_name} to file {filepath}, no dataframe")
+            if logger.isEnabledFor(logging.ERROR):
+                logger.error(f"ERROR: NOT WRITING domain {config_name} to file {filepath}, no dataframe")
 
 @typechecked
 def process_string(contents, filepath, write_csv_flag) -> dict[str, pd.DataFrame]:
@@ -260,23 +273,28 @@ def process_string(contents, filepath, write_csv_flag) -> dict[str, pd.DataFrame
     """
     base_name = os.path.basename(filepath)
 
-    logger.info(f"parsing string from {filepath}")
+    if logger.isEnabledFor(logging.INFO):
+        logger.info(f"parsing string from {filepath}")
     omop_data = DDP.parse_string(contents, filepath, get_meta_dict())
-    logger.info(f"--parsing string from file:{filepath} keys:{omop_data.keys()} p:{len(omop_data['Person'])} m:{len(omop_data['Measurement'])} ")
+    if logger.isEnabledFor(logging.INFO):
+        logger.info(f"--parsing string from file:{filepath} keys:{omop_data.keys()} p:{len(omop_data['Person'])} m:{len(omop_data['Measurement'])} ")
 
     # Visit FK reconciliation:
     VR.assign_visit_occurrence_ids_to_events(omop_data)
 
     if DO_VISIT_DETAIL:
         if 'VISITDETAIL_visit_occurrence' in omop_data and omop_data['VISITDETAIL_visit_occurrence']:
-            logger.info("Starting visit_detail FK reconciliation")
+            if logger.isEnabledFor(logging.INFO):
+                logger.info("Starting visit_detail FK reconciliation")
             VR.assign_visit_detail_ids_to_events(omop_data)
 
-    logger.info(f"-- after reconcile parsing string from file:{filepath} keys:{omop_data.keys()} p:{len(omop_data['Person'])} m:{len(omop_data['Measurement'])} ")
+    if logger.isEnabledFor(logging.INFO):
+        logger.info(f"-- after reconcile parsing string from file:{filepath} keys:{omop_data.keys()} p:{len(omop_data['Person'])} m:{len(omop_data['Measurement'])} ")
     if omop_data is not None or len(omop_data) < 1:
         dataframe_dict = create_omop_domain_dataframes(omop_data, filepath)
     else:
-        logger.error(f"no data from {filepath}")
+        if logger.isEnabledFor(logging.ERROR):
+            logger.error(f"no data from {filepath}")
 
     if write_csv_flag:
         write_csvs_from_dataframe_dict(dataframe_dict, base_name, "output")
@@ -331,7 +349,8 @@ def process_string_to_dict(contents, filepath, write_csv_flag, codemap_dict, vis
 
     if DO_VISIT_DETAIL:
         if 'VISITDETAIL_visit_occurrence' in omop_data and omop_data['VISITDETAIL_visit_occurrence']:
-            logger.info("Starting visit_detail FK reconciliation")
+            if logger.isEnabledFor(logging.INFO):
+                logger.info("Starting visit_detail FK reconciliation")
             VR.assign_visit_detail_ids_to_events(omop_data)
 
     return omop_data
@@ -351,14 +370,16 @@ def process_file(filepath, write_csv_flag, parse_config :str) -> dict[str, pd.Da
 
     if DO_VISIT_DETAIL:
         if 'VISITDETAIL_visit_occurrence' in omop_data and omop_data['VISITDETAIL_visit_occurrence']:
-            logger.info("Starting visit_detail FK reconciliation")
+            if logger.isEnabledFor(logging.INFO):
+                logger.info("Starting visit_detail FK reconciliation")
             VR.assign_visit_detail_ids_to_events(omop_data)
 
     # Convert from list of dictionaries/records to dataframes/datasets
     if omop_data is not None or len(omop_data) < 1:
         dataframe_dict = create_omop_domain_dataframes(omop_data, filepath)
     else:
-        logger.error(f"no data from {filepath}")
+        if logger.isEnabledFor(logging.ERROR):
+            logger.error(f"no data from {filepath}")
         return None
 
     if write_csv_flag:
@@ -370,7 +391,8 @@ def process_file(filepath, write_csv_flag, parse_config :str) -> dict[str, pd.Da
 @typechecked
 def dict_summary(my_dict):
     for key in my_dict:
-        logger.info(f"Summary {key} {len(my_dict[key])}")
+        if logger.isEnabledFor(logging.INFO):
+            logger.info(f"Summary {key} {len(my_dict[key])}")
 
 
 @typechecked
@@ -401,16 +423,20 @@ def export_to_foundry(domain_name, df):
     """
     
     if domain_name not in domain_name_to_table_name:
-        logger.error(f"ERROR: not able to map domain:{domain_name} to dataset/table name")
+        if logger.isEnabledFor(logging.ERROR):
+            logger.error(f"ERROR: not able to map domain:{domain_name} to dataset/table name")
 
     dataset_name = domain_name_to_table_name[domain_name]
-    logger.info(f"EXPORTING: {dataset_name}")
+    if logger.isEnabledFor(logging.INFO):
+        logger.info(f"EXPORTING: {dataset_name}")
     try:
         export_dataset = Dataset.get(dataset_name)
         export_dataset.write_table(df)
-        logger.info(f"Successfully exported dataset '{dataset_name}'")
+        if logger.isEnabledFor(logging.INFO):
+            logger.info(f"Successfully exported dataset '{dataset_name}'")
     except Exception as e:
-        logger.error(f"    ERROR: {e}")
+        if logger.isEnabledFor(logging.ERROR):
+            logger.error(f"    ERROR: {e}")
         error_message = str(e)
 
         
@@ -438,7 +464,8 @@ def combine_datasets(omop_dataset_dict):
             else:
                 domain_dataset_dict[domain_id] = omop_dataset_dict[filename]      
         else:
-            logger.error(f"NO DATA for config {filename} in LD.combine_datasets()")
+            if logger.isEnabledFor(logging.ERROR):
+                logger.error(f"NO DATA for config {filename} in LD.combine_datasets()")
 
     return domain_dataset_dict
 
@@ -446,39 +473,46 @@ def combine_datasets(omop_dataset_dict):
 def do_export_datasets(domain_dataset_dict):
     # export the datasets to Spark/Foundry
     for domain_id in domain_dataset_dict:
-        logger.info(f"Exporting dataset for domain:{domain_id} dim:{domain_dataset_dict[domain_id].shape}")
+        if logger.isEnabledFor(logging.INFO):
+            logger.info(f"Exporting dataset for domain:{domain_id} dim:{domain_dataset_dict[domain_id].shape}")
         export_to_foundry(domain_id, domain_dataset_dict[domain_id])      
 
         
 def do_write_csv_files(domain_dataset_dict):
     for domain_id in domain_dataset_dict:
         if domain_id in domain_dataset_dict and domain_dataset_dict[domain_id] is not None:
-            logger.info(f"Writing CSV for domain:{domain_id} dim:{domain_dataset_dict[domain_id].shape}")
+            if logger.isEnabledFor(logging.INFO):
+                logger.info(f"Writing CSV for domain:{domain_id} dim:{domain_dataset_dict[domain_id].shape}")
             domain_dataset_dict[domain_id].to_csv(f"output/domain_{domain_id}.csv")
         else:
-            logger.error(f"Error Writing CSV for domain:{domain_id} no such table in dict")
+            if logger.isEnabledFor(logging.ERROR):
+                logger.error(f"Error Writing CSV for domain:{domain_id} no such table in dict")
  
 
         
 # ENTRY POINT for dataset of files
 def process_dataset_of_files(dataset_name, export_datasets, write_csv_flag, limit, skip, parse_config):
-    logger.info("starting dataset:{dataset_name} export:{export_datasets} csv:{write_csv_flag} limit:{limit}")
+    if logger.isEnabledFor(logging.INFO):
+        logger.info("starting dataset:{dataset_name} export:{export_datasets} csv:{write_csv_flag} limit:{limit}")
     omop_dataset_dict = {} # keyed by dataset_names (legacy domain names)
     
     ccda_documents = Dataset.get(dataset_name)
-    logger.info(ccda_documents.files())
+    if logger.isEnabledFor(logging.INFO):
+        logger.info(ccda_documents.files())
     ccda_documents_generator = ccda_documents.files()
     skip_count=0
     file_count=0
     for filegen in ccda_documents_generator:
         if skip>0 and skip_count < skip:
             skip_count+=1
-            logger.info(f"skipping  {skip_count} {type(filegen)}")
+            if logger.isEnabledFor(logging.INFO):
+                logger.info(f"skipping  {skip_count} {type(filegen)}")
         else:
             if limit == 0 or file_count < limit:
                 filepath = filegen.download()
             
-                logger.info(f"PROCESSING {file_count} {os.path.basename(filepath)}  {file_count}  export:{export_datasets} csv:{write_csv_flag} limit:{limit}")
+                if logger.isEnabledFor(logging.INFO):
+                    logger.info(f"PROCESSING {file_count} {os.path.basename(filepath)}  {file_count}  export:{export_datasets} csv:{write_csv_flag} limit:{limit}")
                 new_data_dict = process_file(filepath, write_csv_flag, parse_config)
                 
                 for key in new_data_dict:
@@ -488,45 +522,54 @@ def process_dataset_of_files(dataset_name, export_datasets, write_csv_flag, limi
                     else:
                         omop_dataset_dict[key]= new_data_dict[key]
                     if new_data_dict[key] is not None:
-                        logger.info(f"{filepath} {key} {len(omop_dataset_dict)} {omop_dataset_dict[key].shape} {new_data_dict[key].shape}")
+                        if logger.isEnabledFor(logging.INFO):
+                            logger.info(f"{filepath} {key} {len(omop_dataset_dict)} {omop_dataset_dict[key].shape} {new_data_dict[key].shape}")
                     else:
-                        logger.info(f"{filepath} {key} {len(omop_dataset_dict)} None / no data")
+                        if logger.isEnabledFor(logging.INFO):
+                            logger.info(f"{filepath} {key} {len(omop_dataset_dict)} None / no data")
                 file_count += 1
             else:
                 break
             
     domain_dataset_dict = combine_datasets(omop_dataset_dict)
     if write_csv_flag:
-        logger.info(f"Writing CSV for input dataset: {dataset_name}")
+        if logger.isEnabledFor(logging.INFO):
+            logger.info(f"Writing CSV for input dataset: {dataset_name}")
         do_write_csv_files(domain_dataset_dict)
 
     if export_datasets:
-        logger.info(f"Exporting dataset for {dataset_name}") 
+        if logger.isEnabledFor(logging.INFO):
+            logger.info(f"Exporting dataset for {dataset_name}") 
         do_export_datasets(domain_dataset_dict)
 
 # ENTRY POINT for a single file in a dataset
 def process_file_from_dataset(dataset_name, export_datasets, write_csv_flag, limit, skip, parse_config, file_name):
-    logger.info("starting dataset:{dataset_name} export:{export_datasets} csv:{write_csv_flag} limit:{limit}")
+    if logger.isEnabledFor(logging.INFO):
+        logger.info("starting dataset:{dataset_name} export:{export_datasets} csv:{write_csv_flag} limit:{limit}")
     omop_dataset_dict = {} # keyed by dataset_names (legacy domain names)
     
     ccda_documents = Dataset.get(dataset_name)
-    logger.info(ccda_documents.files())
+    if logger.isEnabledFor(logging.INFO):
+        logger.info(ccda_documents.files())
     ccda_documents_generator = ccda_documents.files()
     skip_count=0
     file_count=0
     for filegen in ccda_documents_generator:
         if skip>0 and skip_count < skip:
             skip_count+=1
-            logger.info(f"skipping  {skip_count} {type(filegen)}")
+            if logger.isEnabledFor(logging.INFO):
+                logger.info(f"skipping  {skip_count} {type(filegen)}")
         else:
             if limit == 0 or file_count < limit:
                 filename = filegen.path
-                logger.info(f"filename {filename}")
+                if logger.isEnabledFor(logging.INFO):
+                    logger.info(f"filename {filename}")
 
                 if filename == file_name:
                     filepath = filegen.download()
                 
-                    logger.info(f"PROCESSING {file_count} {os.path.basename(filepath)}  {file_count}  export:{export_datasets} csv:{write_csv_flag} limit:{limit}")
+                    if logger.isEnabledFor(logging.INFO):
+                        logger.info(f"PROCESSING {file_count} {os.path.basename(filepath)}  {file_count}  export:{export_datasets} csv:{write_csv_flag} limit:{limit}")
                     new_data_dict = process_file(filepath, write_csv_flag, parse_config)
                     
                     for key in new_data_dict:
@@ -536,25 +579,30 @@ def process_file_from_dataset(dataset_name, export_datasets, write_csv_flag, lim
                         else:
                             omop_dataset_dict[key]= new_data_dict[key]
                         if new_data_dict[key] is not None:
-                            logger.info(f"{filepath} {key} {len(omop_dataset_dict)} {omop_dataset_dict[key].shape} {new_data_dict[key].shape}")
+                            if logger.isEnabledFor(logging.INFO):
+                                logger.info(f"{filepath} {key} {len(omop_dataset_dict)} {omop_dataset_dict[key].shape} {new_data_dict[key].shape}")
                         else:
-                            logger.info(f"{filepath} {key} {len(omop_dataset_dict)} None / no data")
+                            if logger.isEnabledFor(logging.INFO):
+                                logger.info(f"{filepath} {key} {len(omop_dataset_dict)} None / no data")
                 file_count += 1
             else:
                 break
             
     domain_dataset_dict = combine_datasets(omop_dataset_dict)
     if write_csv_flag:
-        logger.info(f"Writing CSV for input dataset: {dataset_name}")
+        if logger.isEnabledFor(logging.INFO):
+            logger.info(f"Writing CSV for input dataset: {dataset_name}")
         do_write_csv_files(domain_dataset_dict)
 
     if export_datasets:
-        logger.info(f"Exporting dataset for {dataset_name}") 
+        if logger.isEnabledFor(logging.INFO):
+            logger.info(f"Exporting dataset for {dataset_name}") 
         do_export_datasets(domain_dataset_dict)
     
 # ENTRY POINT for dataset of strings
 def process_dataset_of_strings(dataset_name, export_datasets, write_csv_flag):
-    logger.info(f"DATA SET NAME: {dataset_name}")
+    if logger.isEnabledFor(logging.INFO):
+        logger.info(f"DATA SET NAME: {dataset_name}")
     
     omop_dataset_dict = {} # keyed by dataset_names (legacy domain names)
     ccda_ds = Dataset.get(dataset_name)
@@ -616,9 +664,11 @@ def process_directory(directory_path, export_datasets, write_csv_flag, parse_con
                 else:
                     omop_dataset_dict[key]= new_data_dict[key]
                 if new_data_dict[key] is not None:
-                    logger.info(f"{file} {key} {len(omop_dataset_dict)} {omop_dataset_dict[key].shape} {new_data_dict[key].shape}")
+                    if logger.isEnabledFor(logging.INFO):
+                        logger.info(f"{file} {key} {len(omop_dataset_dict)} {omop_dataset_dict[key].shape} {new_data_dict[key].shape}")
                 else:
-                    logger.info(f"{file} {key} {len(omop_dataset_dict)} None / no data")
+                    if logger.isEnabledFor(logging.INFO):
+                        logger.info(f"{file} {key} {len(omop_dataset_dict)} None / no data")
                     
     domain_dataset_dict = combine_datasets(omop_dataset_dict)
     if write_csv_flag:
@@ -653,17 +703,20 @@ def main():
     try:
         codemap_df = Dataset.get("codemap_xwalk").read_table(format="pandas")
         codemap_dict = U.create_codemap_dict(codemap_df)
-        logger.error(f"CODEMAP  {len(codemap_dict)}")
+        if logger.isEnabledFor(logging.ERROR):
+            logger.error(f"CODEMAP  {len(codemap_dict)}")
         VT.set_codemap_dict(codemap_dict)
 
         visit_map_df = Dataset.get("visit_concept_xwalk_mapping_dataset").read_table(format="pandas")
         visitmap_dict = U.create_visit_dict(visit_map_df)
-        logger.error(f"VISITMAP  {len(visitmap_dict)}")
+        if logger.isEnabledFor(logging.ERROR):
+            logger.error(f"VISITMAP  {len(visitmap_dict)}")
         VT.set_visitmap_dict(visitmap_dict)
 
         valueset_map_df = Dataset.get("ccda_value_set_mapping_table_dataset").read_table(format="pandas")
         valueset_dict = U.create_valueset_dict(valueset_map_df)
-        logger.error(f"VALUESET  {len(valueset_dict)}")
+        if logger.isEnabledFor(logging.ERROR):
+            logger.error(f"VALUESET  {len(valueset_dict)}")
         VT.set_valueset_dict(valueset_dict)
 
         metadata_df = Dataset.get("ccda_response_metadata").read_table(format="pandas")
@@ -673,11 +726,14 @@ def main():
         partner_map = dict(zip(metadata_df['response_file_path'], metadata_df['healthcare_site']))
         VT.set_mspi_map(mspi_map)
         VT.set_partner_map(partner_map)
-        logger.info(f"MSPI Map initialized with {len(mspi_map)} entries.")
+        if logger.isEnabledFor(logging.INFO):
+            logger.info(f"MSPI Map initialized with {len(mspi_map)} entries.")
 
     except Exception as e:
-        logger.error(f"Failed to load mapping datasets from Foundry: {e}")
-        logger.error(traceback.format_exc(e))
+        if logger.isEnabledFor(logging.ERROR):
+            logger.error(f"Failed to load mapping datasets from Foundry: {e}")
+        if logger.isEnabledFor(logging.ERROR):
+            logger.error(traceback.format_exc(e))
         return # Exit if mappings cannot be loaded
 
     # Single File, put the datasets into the omop_dataset_dict
@@ -692,7 +748,8 @@ def main():
         else:
             domain_dataset_dict = process_dataset_of_files(args.dataset, args.export, args.write_csv, args.limit, args.skip, args.config)
     else:
-        logger.error("Did args parse let us  down? Have neither a file, nor a directory.")
+        if logger.isEnabledFor(logging.ERROR):
+            logger.error("Did args parse let us  down? Have neither a file, nor a directory.")
 
             
 if __name__ == '__main__':
