@@ -749,6 +749,87 @@ def sort_output_and_omit_dict(output_dict :dict[str, None | str | float | int | 
     return ordered_output_dict
 
 
+# ---- Route before extracting -------------------------------------------------------
+# A configuration whose domain_id is a DERIVED field computed from plain FIELD values
+# can learn its row's domain before the other fields are extracted. When that domain
+# differs from expected_domain_id the row would be rejected anyway, so it is rejected
+# here, before the costly field passes. Configurations where this could change output
+# keep the original order: those whose domain_id is not a simple DERIVED field, and
+# those that write a PK, HASH, DERIVED or PRIORITY value under a tag some configuration
+# reads as an FK (a rejected row's values still reach pk_dict in the original order).
+
+_NON_DOMAIN_TABLES = ('Person', 'Location', 'Care_Site', 'Provider')
+_ROUTE_PLANS = {}
+_FK_TAGS = None
+_UNKNOWN = object()
+
+
+def _fk_tags():
+    global _FK_TAGS
+    if _FK_TAGS is None:
+        _FK_TAGS = {tag for cfg in get_meta_dict().values() for tag, d in cfg.items()
+                    if isinstance(d, dict) and d.get('config_type') == 'FK'}
+    return _FK_TAGS
+
+
+def _route_plan(config_name, config_dict):
+    """ (domain field details, [(arg field tag, its details)]) for a configuration that
+        can be routed before extraction, else None. Computed once per configuration. """
+    if config_name in _ROUTE_PLANS:
+        return _ROUTE_PLANS[config_name]
+    plan = None
+    expected = config_dict.get('root', {}).get('expected_domain_id', None)
+    dom = config_dict.get('domain_id')
+    if (expected is not None and expected not in _NON_DOMAIN_TABLES
+            and isinstance(dom, dict) and dom.get('config_type') == 'DERIVED'):
+        fk = _fk_tags()
+        ok = True
+        args = []
+        for arg_name, field_name in dom.get('argument_names', {}).items():
+            if arg_name == 'default':
+                continue
+            fd = config_dict.get(field_name)
+            if not isinstance(fd, dict) or fd.get('config_type') != 'FIELD':
+                ok = False
+                break
+            args.append((field_name, fd))
+        for tag, d in config_dict.items():
+            if not isinstance(d, dict):
+                continue
+            if d.get('config_type') in ('PK', 'HASH', 'DERIVED', 'DERIVED2', 'PRIORITY') and tag in fk:
+                ok = False
+            pr = d.get('priority')
+            if pr and (pr[0] in fk or pr[0] == 'domain_id'):
+                ok = False
+        if ok:
+            plan = (dom, args)
+    _ROUTE_PLANS[config_name] = plan
+    return plan
+
+
+def _domain_before_extraction(root_element, root_path, config_name, plan):
+    """ The value do_derived_fields would give domain_id, computed from only the fields
+        it depends on; _UNKNOWN if that cannot be done here. """
+    dom, args = plan
+    try:
+        values = {}
+        for field_name, fd in args:
+            v = parse_field_from_dict(fd, root_element, config_name, field_name, root_path)
+            if isinstance(v, str):
+                v = re.sub(r'\n+', ' ', v)[:fd.get('length', MAX_FIELD_LENGTH)]
+            values[field_name] = v
+        args_dict = {}
+        for arg_name, field_name in dom['argument_names'].items():
+            args_dict[arg_name] = field_name if arg_name == 'default' else values[field_name]
+        value = dom['FUNCTION'](args_dict)
+        if isinstance(value, str):
+            value = value.strip()[:dom.get('length', MAX_FIELD_LENGTH)]
+        return value
+    except Exception:
+        return _UNKNOWN
+
+
+
 @typechecked
 def parse_config_for_single_root(root_element, root_path, config_name, 
                                  config_dict :dict[str, dict[str, str | None]], 
@@ -771,6 +852,13 @@ def parse_config_for_single_root(root_element, root_path, config_name,
     if logger.isEnabledFor(logging.INFO):
         logger.info((f"DDP.parse_config_for_single_root()  ROOT for config:{config_name}, we have tag:{root_element.tag}"
                      f" attributes:{root_element.attrib}"))
+
+    plan = _route_plan(config_name, config_dict)
+    if plan is not None:
+        early_domain = _domain_before_extraction(root_element, root_path, config_name, plan)
+        if early_domain is not _UNKNOWN and \
+                early_domain != config_dict.get('root', {}).get('expected_domain_id', None):
+            return None
 
     try:
         do_none_fields(output_dict, root_element, root_path, config_name,  config_dict, error_fields_set)
